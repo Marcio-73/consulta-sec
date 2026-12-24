@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Consulta de Registro por QR Code / ID</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+
+    <style>
+        :root {
+            --bg-color: #f8fafc;
+            --container-bg: #ffffff;
+            --text-color: #1e293b;
+            --accent-color: #2563eb;
+            --accent-green: #16a34a;
+            --accent-secondary: #dc2626;
+            --text-muted: #64748b;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            padding: 16px;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+        }
+
+        .card-consulta {
+            background: var(--container-bg);
+            padding: 32px 24px;
+            border-radius: 24px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.01);
+            border: 1px solid #e2e8f0;
+            max-width: 420px;
+            width: 100%;
+            text-align: center;
+        }
+
+        .btn-qr-central {
+            width: 100%;
+            background: linear-gradient(135deg, #4f46e5, #3b82f6);
+            color: white;
+            padding: 16px 24px;
+            border: none;
+            border-radius: 16px;
+            font-weight: 700;
+            font-size: 16px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+        }
+
+        .btn-qr-central:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(79, 70, 229, 0.45);
+            background: linear-gradient(135deg, #4338ca, #2563eb);
+        }
+
+        .btn-qr-ativo {
+            background: #dc2626 !important;
+            box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
+        }
+
+        .btn-buscar-manual {
+            background-color: #2563eb;
+            color: white;
+            font-weight: 600;
+            padding: 12px 16px;
+            border-radius: 12px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-buscar-manual:hover {
+            background-color: #1d4ed8;
+        }
+
+        .status-ponto {
+            width: 8px;
+            height: 8px;
+            background-color: var(--accent-green);
+            border-radius: 50%;
+            display: inline-block;
+            animation: pulse 2s infinite;
+        }
+
+        #container-leitor-qr {
+            border: 2px dashed #3b82f6;
+            border-radius: 16px;
+            overflow: hidden;
+            background: #000;
+            margin-top: 16px;
+        }
+
+        .oculto { display: none !important; }
+
+        @keyframes pulse {
+            0% { opacity: 0.4; }
+            50% { opacity: 1; }
+            100% { opacity: 0.4; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="card-consulta">
+        <div class="mb-4 flex justify-center">
+            <div class="w-16 h-16 rounded-full bg-blue-50 border-2 border-blue-500 flex items-center justify-center text-2xl shadow-sm">
+                📋
+            </div>
+        </div>
+
+        <h1 class="text-xl font-extrabold text-slate-800 uppercase tracking-tight mb-1">Consulta de Registro</h1>
+        <p class="text-xs text-slate-500 mb-6">Aponte a câmera para o QR Code ou digite o ID do registro.</p>
+
+        <button id="btnScanner" class="btn-qr-central" onclick="alternarLeitorQRCode()">
+            📷 Escanear QR Code
+        </button>
+
+        <div id="wrapper-leitor-qr" class="oculto">
+            <div id="container-leitor-qr"></div>
+        </div>
+
+        <div class="my-5 flex items-center justify-center gap-2">
+            <div class="h-px bg-slate-200 flex-1"></div>
+            <span class="text-xs font-semibold text-slate-400 uppercase">ou digite o ID</span>
+            <div class="h-px bg-slate-200 flex-1"></div>
+        </div>
+
+        <div class="flex gap-2">
+            <input
+                type="text"
+                id="inputCodigoManual"
+                placeholder="ID do registro..."
+                class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                onkeydown="tratarTeclaEnter(event)"
+            />
+            <button class="btn-buscar-manual flex items-center justify-center gap-1" onclick="consultarPorInput()">
+                🔍 Buscar
+            </button>
+        </div>
+
+        <div class="mt-6 flex items-center justify-center gap-2 text-xs text-slate-400">
+            <span class="status-ponto" id="pontoStatus"></span>
+            <span id="txtStatus">Carregando registros...</span>
+        </div>
+    </div>
+
+    <script>
+        const GOOGLE_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz1nmzdr106fGR3Gk8FnSkR7u0h_Dom2nvCw24cbHo3yqvM5Flad03dCjMiOJcKyAkNmA/exec';
+
+        let registros = [];
+        let html5QrScanner = null;
+
+        document.addEventListener("DOMContentLoaded", function() {
+            carregarDadosDaNuvem();
+        });
+
+        function carregarDadosDaNuvem() {
+            if (!GOOGLE_WEB_APP_URL || GOOGLE_WEB_APP_URL.includes('URL_APP')) {
+                document.getElementById('txtStatus').innerText = 'Aguardando configuração de URL';
+                return;
+            }
+
+            const scriptAntigo = document.getElementById('scriptJsonpRegistros');
+            if (scriptAntigo) scriptAntigo.remove();
+
+            window.callbackRegistros = function(data) {
+                if (data && !data.erro) {
+                    registros = Array.isArray(data) ? data : [];
+                    document.getElementById('txtStatus').innerText = `Aba "Registros" sincronizada (${registros.length})`;
+                } else {
+                    document.getElementById('txtStatus').innerText = 'Erro ao carregar registros';
+                }
+                delete window.callbackRegistros;
+            };
+
+            const urlCompleta = GOOGLE_WEB_APP_URL + "?tipo=registros&callback=callbackRegistros&nocache=" + new Date().getTime();
+            const script = document.createElement('script');
+            script.id = 'scriptJsonpRegistros';
+            script.src = urlCompleta;
+            document.body.appendChild(script);
+        }
+
+        function alternarLeitorQRCode() {
+            const wrapper = document.getElementById('wrapper-leitor-qr');
+            const btn = document.getElementById('btnScanner');
+
+            if (!wrapper.classList.contains('oculto')) {
+                pararLeitorQRCode();
+                return;
+            }
+
+            wrapper.classList.remove('oculto');
+            btn.innerText = "⏹ Parar Câmera";
+            btn.classList.add('btn-qr-ativo');
+
+            html5QrScanner = new Html5Qrcode("container-leitor-qr");
+
+            const config = {
+                fps: 15,
+                qrbox: { width: 220, height: 220 }
+            };
+
+            html5QrScanner.start(
+                { facingMode: "environment" },
+                config,
+                onScanSuccess,
+                onScanFailure
+            ).catch(err => {
+                console.error("Erro ao acessar câmera:", err);
+                Swal.fire({
+                    title: 'Erro de Câmera',
+                    text: 'Não foi possível acessar a câmera traseira. Permita o acesso e tente novamente.',
+                    icon: 'error',
+                    confirmButtonColor: 'var(--accent-color)'
+                });
+                pararLeitorQRCode();
+            });
+        }
+
+        function onScanSuccess(decodedText) {
+            if (navigator.vibrate) navigator.vibrate(100);
+            pararLeitorQRCode();
+            exibirCartaoPorIdLido(decodedText);
+        }
+
+        function onScanFailure(error) {
+            // Monitoramento contínuo
+        }
+
+        function pararLeitorQRCode() {
+            const wrapper = document.getElementById('wrapper-leitor-qr');
+            const btn = document.getElementById('btnScanner');
+
+            if (wrapper) wrapper.classList.add('oculto');
+            if (btn) {
+                btn.innerText = "📷 Escanear QR Code";
+                btn.classList.remove('btn-qr-ativo');
+            }
+
+            if (html5QrScanner) {
+                html5QrScanner.stop().then(() => {
+                    html5QrScanner = null;
+                    document.getElementById('container-leitor-qr').innerHTML = "";
+                }).catch(err => {
+                    document.getElementById('container-leitor-qr').innerHTML = "";
+                    html5QrScanner = null;
+                });
+            }
+        }
+
+        function consultarPorInput() {
+            const input = document.getElementById('inputCodigoManual');
+            const idDigitado = input ? input.value.trim() : '';
+
+            if (!idDigitado) {
+                Swal.fire({
+                    title: 'Atenção',
+                    text: 'Digite o ID do registro antes de buscar.',
+                    icon: 'warning',
+                    confirmButtonColor: 'var(--accent-color)'
+                });
+                return;
+            }
+
+            pararLeitorQRCode();
+            exibirCartaoPorIdLido(idDigitado);
+        }
+
+        function tratarTeclaEnter(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                consultarPorInput();
+            }
+        }
+
+        function formatarDataBR(dataStr) {
+            if (!dataStr) return '';
+            if (typeof dataStr === 'string' && dataStr.includes('T')) {
+                dataStr = dataStr.split('T')[0];
+            }
+            const partes = String(dataStr).split('-');
+            if (partes.length === 3) {
+                return `${partes[2]}/${partes[1]}/${partes[0]}`;
+            }
+            return dataStr;
+        }
+
+        function formatarHorario(horaVal) {
+            if (!horaVal) return '';
+            let horaStr = String(horaVal).trim();
+            if (horaStr.includes('T')) {
+                const parteHora = horaStr.split('T')[1];
+                if (parteHora) {
+                    const [h, m] = parteHora.split(':');
+                    return `${h}:${m}`;
+                }
+            }
+            const partes = horaStr.split(':');
+            if (partes.length >= 2) {
+                return `${partes[0].padStart(2, '0')}:${partes[1].padStart(2, '0')}`;
+            }
+            return horaStr;
+        }
+
+        function normalizarChave(chave) {
+            return String(chave || "")
+                .toLowerCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .trim();
+        }
+
+        function extrairValorCampo(item, ...chaves) {
+            if (!item) return '';
+            for (const chave of chaves) {
+                if (item[chave] !== undefined && item[chave] !== null && String(item[chave]).trim() !== '') {
+                    return item[chave];
+                }
+            }
+            const chavesObjeto = Object.keys(item);
+            for (const chaveProcurada of chaves) {
+                const chaveNormalizada = normalizarChave(chaveProcurada);
+                const chaveEncontrada = chavesObjeto.find(k => normalizarChave(k) === chaveNormalizada);
+                if (chaveEncontrada && item[chaveEncontrada] !== undefined && item[chaveEncontrada] !== null) {
+                    return item[chaveEncontrada];
+                }
+            }
+            return '';
+        }
+
+        function gerarHtmlCartao(item, cardId = '') {
+            const valId = extrairValorCampo(item, 'id');
+            const valData = extrairValorCampo(item, 'data');
+            const valHorario = extrairValorCampo(item, 'horario');
+            const valAtendente = extrairValorCampo(item, 'atendente');
+            const valNome = extrairValorCampo(item, 'nome');
+            const valDocumento = extrairValorCampo(item, 'documento');
+            const valAssunto = extrairValorCampo(item, 'assunto');
+
+            return `
+                <div ${cardId ? `id="${cardId}"` : ''} style="background-color: #ffffff; border: 2px solid #3b82f6; border-radius: 1rem; padding: 1.5rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); width: 100%; max-width: 24rem; margin: 0.5rem auto; font-family: system-ui, -apple-system, sans-serif; color: #1e293b; text-align: left; box-sizing: border-box;">
+
+                    <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #dbeafe; padding-bottom: 0.75rem; margin-bottom: 1rem;">
+                        <div>
+                            <span style="font-size: 0.75rem; font-weight: 700; color: #2563eb; letter-spacing: 0.05em; text-transform: uppercase;">REGISTRO DE ATENDIMENTO</span>
+                            <h3 style="font-size: 1rem; font-weight: 800; color: #0f172a; margin: 0;">ID: ${valId || 'N/I'}</h3>
+                        </div>
+
+                        <div style="width: 3rem; height: 3rem; border-radius: 9999px; border: 2px solid #3b82f6; display: flex; align-items: center; justify-content: center; background-color: #eff6ff; color: #2563eb; flex-shrink: 0; margin-left: 0.5rem;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="4" width="18" height="16" rx="2"/>
+                                <line x1="7" y1="9" x2="17" y2="9"/>
+                                <line x1="7" y1="13" x2="13" y2="13"/>
+                            </svg>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; flex-direction: column; gap: 0.75rem; font-size: 0.875rem;">
+
+                        <div style="background-color: #eff6ff; padding: 0.75rem; border-radius: 0.75rem; border: 2px solid #dbeafe;">
+                            <span style="font-size: 0.75rem; color: #2563eb; font-weight: 700; display: block; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.25rem;">
+                                Nome
+                            </span>
+                            <div style="font-size: 1.05rem; font-weight: 800; color: #0f172a; line-height: 1.25;">${valNome || 'N/I'}</div>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem;">
+                            <div style="background-color: #fffbeb; padding: 0.625rem; border-radius: 0.5rem; border: 1px solid #fde68a;">
+                                <span style="font-size: 0.625rem; color: #92400e; font-weight: 600; display: block; text-transform: uppercase;">Data</span>
+                                <span style="font-weight: 700; color: #78350f;">${formatarDataBR(valData) || 'N/I'}</span>
+                            </div>
+                            <div style="background-color: #ecfdf5; padding: 0.625rem; border-radius: 0.5rem; border: 1px solid #a7f3d0;">
+                                <span style="font-size: 0.625rem; color: #065f46; font-weight: 600; display: block; text-transform: uppercase;">Horário</span>
+                                <span style="font-weight: 700; color: #064e3b;">${formatarHorario(valHorario) || 'N/I'}</span>
+                            </div>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem;">
+                            <div style="background-color: #f8fafc; padding: 0.625rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
+                                <span style="font-size: 0.625rem; color: #64748b; font-weight: 700; display: block; text-transform: uppercase;">Atendente</span>
+                                <span style="font-weight: 700; color: #1e293b;">${valAtendente || 'N/I'}</span>
+                            </div>
+                            <div style="background-color: #f8fafc; padding: 0.625rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
+                                <span style="font-size: 0.625rem; color: #64748b; font-weight: 700; display: block; text-transform: uppercase;">Documento</span>
+                                <span style="font-weight: 700; color: #1e293b;">${valDocumento || 'N/I'}</span>
+                            </div>
+                        </div>
+
+                        <div style="background-color: #f8fafc; padding: 0.75rem; border-radius: 0.75rem; border: 1px solid #e2e8f0;">
+                            <span style="font-size: 0.625rem; color: #64748b; font-weight: 700; display: block; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.25rem;">Assunto</span>
+                            <p style="margin: 0; font-size: 0.875rem; color: #334155; line-height: 1.35;">${valAssunto || 'Sem assunto informado.'}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function exibirCartaoPorIdLido(idLido) {
+            const idLimpo = String(idLido).trim().toLowerCase();
+            if (!idLimpo) {
+                Swal.fire({
+                    title: 'ID Inválido',
+                    text: 'O ID informado está vazio.',
+                    icon: 'warning',
+                    confirmButtonColor: 'var(--accent-color)'
+                });
+                return;
+            }
+
+            const compararIds = (idOriginal) => {
+                if (!idOriginal) return false;
+                const idStr = String(idOriginal).trim().toLowerCase();
+                return idStr === idLimpo || idStr.replace(/^0+/, '') === idLimpo.replace(/^0+/, '');
+            };
+
+            const itemEncontrado = Array.isArray(registros)
+                ? registros.find(item => compararIds(extrairValorCampo(item, 'id')))
+                : null;
+
+            if (!itemEncontrado) {
+                Swal.fire({
+                    title: 'Não Encontrado',
+                    text: `ID buscado ("${idLido}"), mas nenhum registro foi localizado na aba "Registros".`,
+                    icon: 'warning',
+                    confirmButtonColor: 'var(--accent-color)'
+                });
+                return;
+            }
+
+            const idItem = extrairValorCampo(itemEncontrado, 'id') || 'preview';
+            const cardDomId = `cartao_qr_${idItem}`;
+            const cartaoHtml = `<div class="p-2 flex justify-center bg-slate-100 rounded-xl">${gerarHtmlCartao(itemEncontrado, cardDomId)}</div>`;
+
+            Swal.fire({
+                title: 'Detalhes do Registro',
+                html: cartaoHtml,
+                width: '450px',
+                showCancelButton: true,
+                confirmButtonText: '📥 Baixar Imagem',
+                cancelButtonText: 'Fechar',
+                confirmButtonColor: 'var(--accent-green)',
+                cancelButtonColor: '#64748b'
+            }).then(async (result) => {
+                if (result.isConfirmed) {
+                    Swal.fire({
+                        title: 'Gerando Imagem...',
+                        text: 'Processando arquivo PNG',
+                        allowOutsideClick: false,
+                        didOpen: () => Swal.showLoading()
+                    });
+
+                    const tempDiv = document.createElement('div');
+                    tempDiv.style.position = 'fixed';
+                    tempDiv.style.left = '-9999px';
+                    tempDiv.style.top = '-9999px';
+                    tempDiv.style.width = '380px';
+                    tempDiv.style.zIndex = '-9999';
+
+                    tempDiv.innerHTML = gerarHtmlCartao(itemEncontrado, `temp_download_${idItem}`);
+                    document.body.appendChild(tempDiv);
+                    await new Promise(r => setTimeout(r, 150));
+
+                    const alvo = document.getElementById(`temp_download_${idItem}`);
+                    if (alvo && typeof html2canvas !== 'undefined') {
+                        html2canvas(alvo, { scale: 2, useCORS: true, backgroundColor: null })
+                            .then(canvas => {
+                                document.body.removeChild(tempDiv);
+                                const link = document.createElement('a');
+                                const idArquivo = String(idItem).replace(/[^a-zA-Z0-9_-]/g, '_');
+                                link.download = `Registro_${idArquivo}.png`;
+                                link.href = canvas.toDataURL('image/png');
+                                link.click();
+                                Swal.close();
+                            })
+                            .catch(err => {
+                                if (document.body.contains(tempDiv)) document.body.removeChild(tempDiv);
+                                console.error(err);
+                                Swal.fire('Erro', 'Não foi possível gerar a imagem para download.', 'error');
+                            });
+                    } else {
+                        if (document.body.contains(tempDiv)) document.body.removeChild(tempDiv);
+                        Swal.fire('Erro', 'Biblioteca de captura de imagem não carregou.', 'error');
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
